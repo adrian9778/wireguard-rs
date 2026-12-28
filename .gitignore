@@ -3,3 +3,6 @@
 proptest-regressions/
 Cargo.lock
 .idea/
+
+.codegraph
+.progress
