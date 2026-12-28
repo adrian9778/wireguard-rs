@@ -8,3 +8,14 @@
 - 源码基准核对：`509edcc..HEAD` 只有文档提交 `477986a`，`git diff -- src Cargo.toml netns.sh scripts` 无输出、未跟踪文件 0 → 无新增源码内容；信号处理检索 `SIGTERM|SIGINT|signal|sigaction|ctrlc` 在 `src/` 无命中（无优雅停机）；`route/receive` 回调锚点改为 `Callbacks::recv` 实现；`wait` 锚点归属 `impl WaitCounter`。
 - 补齐后验证（2026-12-28 18:29）：锚点 210/210 有效；结构校验无错误（1 条加粗误报）；Mermaid 14/14 通过；门禁 G1/G3/G4 均为 0（G2 提示 3 条，不阻断）。
 - 遗留：未运行 `cargo test` 与真实 Linux TUN/UDP/UAPI；04 篇 C4 调用实例为静态推断，需 Linux 环境实测后改为实测结果；本次改动尚未提交，等待用户指令。
+
+## 04 篇推断核实与 cargo test（2026-12-28 19:45）
+
+- 用户要求：commit & push 后运行 cargo test，并确认 04 篇推断内容。
+- 已提交并推送：commit `4c46c74`，`477986a..4c46c74 adrian -> adrian`。
+- 04 篇核实结论：
+  - 「删除 socket 触发 UAPI accept 失败并退出」**不成立**。实测（Unix domain socket）：unlink 后 accept 仍阻塞、connect 报 `No such file or directory`。监听 fd 仍在 accept 阻塞，进程不退出。已修正 04 篇 X1/X3/S7、README、流程图、状态图与调用实例。
+  - 新增核实：参数解析最后一个非开关参数为设备名（04 篇 S1 原写「第一个」，已改）；无信号处理、无文件锁、`TIMERS_TICK=100ms`、配置层日志均已源码核对。
+- cargo test：macOS 本机（1.100.1/1.91.0/1.80.0/1.70.0）均编译失败——`rustc-serialize 0.3.24` E0310（Rust 1.80+）或 `ring 0.16.15` macOS aarch64 汇编失败。改用 Docker `rust:1.70` 容器执行，编译通过并运行 `cargo test`：**16 passed, 0 failed**（`test_pure_wireguard`、握手/Noise/cookie/ratelimit/anti_replay/queue 等）。
+- 未执行：`netns.sh`、真实 Linux TUN/UDP/UAPI 交互。
+- 文档同步：01 篇测试状态、11 篇缺口、12 篇易错点、README 验证段已改为 `cargo test` 通过、真实环境待验证。
