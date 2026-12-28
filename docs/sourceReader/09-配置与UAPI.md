@@ -2,7 +2,7 @@
 
 > 状态：待复核生成稿
 > 生成日期 / 核实日期：2026-12-28
-> 基准提交：`adrian@509edcc2c6da33a43e2c84fe92a7bb71f3d3600e`
+> 基准提交：`adrian@477986a16f7ea86dd083b76e5d9dabe99dd3000c`
 > 工作区：clean
 > 源码范围：`src/configuration/`
 > 生成方式：源码静态分析
@@ -27,6 +27,23 @@
 ### 易错点与边界条件
 
 `set_listen_port` 在未绑定时只保存端口；只有 `up` 才真正 `bind`。peer 字段在下一个 `public_key` 或结束空行时才 flush；若在 flush 前读取，则看不到未提交的 peer。
+
+## 0. 结论速览
+
+### 0.1 配置层做什么
+
+| 能力 | 机制 | 为什么这样设计 |
+|---|---|---|
+| 下发配置 | 解析 UAPI 文本 `set=1`，逐行更新 | 与 `wg` 工具协议一致，增量生效 |
+| 读取状态 | `get=1` 序列化设备状态 | 工具无需理解内部结构即可读回 |
+| 错误反馈 | 错误映射为 errno | 客户端可区分失败原因 |
+| 端口绑定 | `up` 时才真正 bind | 接口未 up 不应监听端口 |
+
+### 0.2 为什么这样设计
+
+- **Why 文本协议**：UAPI 是公开协议，`wg` 工具与内核 WireGuard 都用它。文本行格式简单、可手工调试，也便于用管道做脚本化配置。
+- **Why listen_port 只保存不 bind**：接口没 up 时不应有端口监听；把绑定推迟到 up 保证"配置完成"与"接口可用"两个状态分离。
+- **Why peer 延迟提交**：一个 peer 的多个字段分散在多行，逐行更新会留下半个 peer；解析器在下一个 `public_key` 或空行时才整体提交。
 
 ## 1. 配置接口
 
@@ -89,3 +106,11 @@ flowchart LR
 - [ ] 用 `serialize` 生成 `get=1` 响应。
 - [ ] 映射错误到 errno。
 - [ ] 在 `up` 时绑定 UDP 并启动 reader。
+
+## 调用关系表
+
+| 调用方与符号 | 关系 | 被调用方与符号 | 触发与输入 | 返回与后续处理 | 错误、状态与副作用 |
+|---|---|---|---|---|---|
+| `src/configuration/uapi/mod.rs` · `fn handle` `+0` | 同步调用 | `src/configuration/uapi/set.rs` · `impl LineParser` · `parse_line` `+0` | 客户端写 `set=1` | 更新设备状态 | 解析失败映射 errno |
+| `src/configuration/config.rs` · `impl Configuration for WireGuardConfig` · `add_peer` `+0` | 同步调用 | peer 与 allowed IP 写入 | 解析出 peer 字段 | 进入设备对端表 | 对端表满时拒绝 |
+| `src/configuration/config.rs` · `impl Configuration for WireGuardConfig` · `up` `+0` | 同步调用 | `src/configuration/config.rs` · `impl WireGuardConfig` · `start_listener` `+0` | TUN Up 事件 | 绑定 UDP 并启动 reader | 绑定失败记录日志 |
